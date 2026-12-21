@@ -131,7 +131,7 @@ function createOAuthCallbackServer() {
     server = http.createServer((req, res) => {
       const host = req.headers.host || "127.0.0.1";
       const url = new URL(req.url || "/", `http://${host}`);
-      if (url.pathname !== "/windsurf-auth-callback") {
+      if (url.pathname !== "/callback") {
         res.writeHead(404);
         res.end("Not Found");
         return;
@@ -178,7 +178,7 @@ function createOAuthCallbackServer() {
         return;
       }
 
-      const redirectUri = `http://127.0.0.1:${addr.port}/windsurf-auth-callback`;
+      const redirectUri = `http://127.0.0.1:${addr.port}/callback`;
       const params = new URLSearchParams();
       params.set("response_type", "token");
       params.set("client_id", WINDSURF_CLIENT_ID);
@@ -191,7 +191,7 @@ function createOAuthCallbackServer() {
       const authUrl = `${WINDSURF_AUTH_BASE_URL}/windsurf/signin?${params.toString()}`;
       timer = setTimeout(() => finish(new Error("等待浏览器授权超时 (5分钟)")), OAUTH_TIMEOUT_MS);
 
-      resolve({ authUrl, tokenPromise, close });
+      resolve({ authUrl, tokenPromise, close, state, redirectUri });
     });
   });
 }
@@ -267,6 +267,61 @@ export async function loginOAuth() {
   } catch (err) {
     console.error(`\n❌ 登录授权失败: ${err.message}\n`);
     throw err;
+  } finally {
+    server.close();
+  }
+}
+
+/**
+ * 手动/无头登录模式：适用于浏览器与本程序不在同一台机器的场景
+ * (远程 VM / SSH / 容器 / 云端 Agent)。打印授权链接，用户在任意
+ * 浏览器完成授权后，把跳转后的完整回调 URL (或 access_token 本身)
+ * 粘贴回终端 stdin，程序校验 state 后换票保存。
+ */
+export async function loginOAuthManual(input = process.stdin) {
+  const server = await createOAuthCallbackServer();
+  // 手动模式不等待本地回调，吞掉回调超时产生的 rejection，避免进程被未处理拒绝杀掉
+  server.tokenPromise.catch(() => {});
+  try {
+    console.log("\n=======================================================");
+    console.log("  Devin Search MCP · 手动授权登录 (远程/无头模式)");
+    console.log("=======================================================\n");
+    console.log("1. 在任意浏览器打开以下链接并完成登录授权:\n");
+    console.log(`  ${server.authUrl}\n`);
+    console.log("2. 授权后浏览器会跳转到 127.0.0.1 地址 (页面打不开是正常的)。");
+    console.log("   把地址栏里的完整回调 URL 复制下来，粘贴到这里后回车:");
+    console.log("   (也可以只粘贴 access_token 的值)\n");
+
+    let buf = "";
+    for await (const chunk of input) {
+      buf += chunk;
+      if (buf.includes("\n")) break;
+    }
+    const pasted = buf.trim().split(/\s+/)[0] || "";
+    if (!pasted) throw new Error("未收到粘贴的回调 URL / access_token");
+
+    let accessToken = pasted;
+    if (/^https?:\/\//i.test(pasted)) {
+      const url = new URL(pasted);
+      const gotState = url.searchParams.get("state") || "";
+      if (gotState && gotState !== server.state) {
+        throw new Error("OAuth state 参数校验失败，请重新发起登录并使用最新链接");
+      }
+      const err = url.searchParams.get("error") || "";
+      if (err) throw new Error(`授权被拒绝: ${err}`);
+      accessToken = url.searchParams.get("access_token") || "";
+      if (!accessToken) throw new Error("回调 URL 中缺少 access_token 参数");
+    }
+
+    console.log("✓ 已收到授权凭证，正在向官方服务端换取专属 API Key...");
+    const { apiKey, name } = await exchangeFirebaseToken(accessToken);
+    const savedPath = saveApiKeyToToml(apiKey);
+    try { fs.chmodSync(savedPath, 0o600); } catch {}
+
+    console.log("\n🎉 登录成功！Devin 搜索凭证已就绪");
+    if (name) console.log(`  用户: ${name}`);
+    console.log(`  凭证保存至: ${savedPath}\n`);
+    return { ok: true, apiKey, savedPath };
   } finally {
     server.close();
   }

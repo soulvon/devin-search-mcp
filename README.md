@@ -92,6 +92,8 @@ npx devin-search-mcp login
 浏览器将自动弹出官方授权页面，支持 **Google / GitHub 一键登录** 或邮箱注册。授权成功后凭证将自动保存在本机标准目录，后续即可永久无感使用！  
 *(注：如果本机已有安装并登录过 Devin 或 Windsurf，可跳过此步，MCP 会自动无感提取)*
 
+> **远程 / 无头环境**（VM、SSH、容器，浏览器与终端不在同一台机器）：运行 `npx devin-search-mcp login --manual`，在任意浏览器打开打印的授权链接完成登录，再把跳转后的完整回调 URL 粘贴回终端即可。
+
 #### 步骤 2：接入你的 AI 客户端
 
 ##### CodeBuddy / Cursor 用户

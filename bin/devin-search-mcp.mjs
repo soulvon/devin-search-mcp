@@ -6,7 +6,7 @@
  */
 
 import { runServer } from "../src/index.mjs";
-import { loginOAuth } from "../src/oauth.mjs";
+import { loginOAuth, loginOAuthManual } from "../src/oauth.mjs";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -39,6 +39,7 @@ Blazing-fast real-time web search & clean webpage fetch as a standard MCP
 用法 / Usage:
   devin-search-mcp                以 stdio 模式启动 MCP 服务 (用于 Cursor / Claude 等)
   devin-search-mcp login          免装客户端，浏览器一键 OAuth 登录并保存免费凭证
+  devin-search-mcp login --manual 手动授权模式 (远程 VM/SSH/容器: 粘贴回调 URL)
   devin-search-mcp auth           与 login 相同
 
 选项 / Options:
@@ -49,7 +50,11 @@ Blazing-fast real-time web search & clean webpage fetch as a standard MCP
   }
 
   if (args.includes("login") || args.includes("auth")) {
-    await loginOAuth();
+    if (args.includes("--manual") || args.includes("--headless")) {
+      await loginOAuthManual();
+    } else {
+      await loginOAuth();
+    }
     process.exit(0);
   }
 
